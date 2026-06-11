@@ -397,7 +397,7 @@ class WritableStream {
         }
 
         if (close) {
-          this._stream._destroy = this._destroy.bind(this, close.call(this))
+          this._stream._final = this._final.bind(this, starting, close.bind(this))
         }
 
         if (abort) {
@@ -459,10 +459,12 @@ class WritableStream {
     cb(err)
   }
 
-  async _destroy(closing, cb) {
+  async _final(starting, close, cb) {
+    await starting
+
     let err = null
     try {
-      await closing
+      await close(this._controller)
     } catch (e) {
       err = e
     }
@@ -538,7 +540,7 @@ class TransformStream {
         }
 
         if (flush) {
-          this._stream._flush = this._flush.bind(this, flush.call(this, this._controller))
+          this._stream._flush = this._flush.bind(this, starting, flush.bind(this))
         }
       } catch (err) {
         controller.error(err)
@@ -573,10 +575,12 @@ class TransformStream {
     cb(err)
   }
 
-  async _flush(flush, cb) {
+  async _flush(starting, flush, cb) {
+    await starting
+
     let err = null
     try {
-      await flush
+      await flush(this._controller)
     } catch (e) {
       err = e
     }

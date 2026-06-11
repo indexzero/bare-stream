@@ -759,3 +759,156 @@ test('web, transform, async start rejects', async (t) => {
 
   await t.exception(writable.getWriter().write('foo'), /boom!/)
 })
+
+test('web, writable, close is not called on construction', async (t) => {
+  t.plan(2)
+
+  let closes = 0
+
+  const stream = new WritableStream({
+    close() {
+      closes++
+    }
+  })
+
+  t.is(closes, 0)
+
+  await stream.close()
+
+  t.is(closes, 1)
+})
+
+test('web, writable, close is called after writes have flushed', async (t) => {
+  t.plan(3)
+
+  let written = 0
+  let closed = false
+
+  const stream = new WritableStream({
+    write(chunk) {
+      t.is(closed, false)
+      written += chunk.length
+    },
+    close() {
+      closed = true
+      t.is(written, 5)
+    }
+  })
+
+  const writer = stream.getWriter()
+
+  await writer.write('hello')
+  await writer.close()
+
+  t.is(closed, true)
+})
+
+test('web, writable, close is not called on abort', async (t) => {
+  t.plan(2)
+
+  const stream = new WritableStream({
+    close() {
+      t.fail('close should not be called on abort')
+    },
+    abort(reason) {
+      t.is(reason, 'reason')
+    }
+  })
+
+  await t.execution(stream.abort('reason'))
+})
+
+test('web, writable, close error propagates', async (t) => {
+  t.plan(2)
+
+  const stream = new WritableStream({
+    close() {
+      throw new Error('boom!')
+    }
+  })
+
+  const writer = stream.getWriter()
+
+  let settled = false
+  writer.closed.catch(() => {
+    settled = true
+  })
+
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  t.is(settled, false, 'stream is not errored before close')
+
+  writer.close()
+
+  await t.exception(writer.closed, /boom!/)
+})
+
+test('web, writable, only trigger close after start is finished', async (t) => {
+  t.plan(1)
+
+  let foo
+
+  const stream = new WritableStream({
+    async start() {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      foo = 42
+    },
+    close() {
+      t.is(foo, 42)
+    }
+  })
+
+  await stream.close()
+})
+
+test('web, transform, flush is not called before the writable closes', async (t) => {
+  t.plan(3)
+
+  let transformed = 0
+  let flushed = false
+
+  const stream = new TransformStream({
+    transform(chunk, controller) {
+      t.is(flushed, false)
+      transformed++
+      controller.enqueue(chunk)
+    },
+    flush() {
+      flushed = true
+      t.is(transformed, 1)
+    }
+  })
+
+  const writer = stream.writable.getWriter()
+  const reader = stream.readable.getReader()
+
+  writer.write('hello')
+  writer.close()
+
+  await reader.read()
+  await reader.read()
+
+  t.is(flushed, true)
+})
+
+test('web, transform, flush may enqueue trailing data', async (t) => {
+  t.plan(2)
+
+  const stream = new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk)
+    },
+    flush(controller) {
+      controller.enqueue('trailer')
+    }
+  })
+
+  const writer = stream.writable.getWriter()
+  const reader = stream.readable.getReader()
+
+  writer.write('data')
+  writer.close()
+
+  t.alike(await reader.read(), { done: false, value: 'data' })
+  t.alike(await reader.read(), { done: false, value: 'trailer' })
+})
