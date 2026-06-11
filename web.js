@@ -203,6 +203,17 @@ class ReadableStream {
     )
   }
 
+  pipeThrough(transform, options) {
+    if (this.locked) throw new TypeError('Stream is locked')
+
+    if (transform.writable.locked) throw new TypeError('Stream is locked')
+
+    // Errors surface on the streams themselves
+    this.pipeTo(transform.writable, options).catch(noop)
+
+    return transform.readable
+  }
+
   [Symbol.asyncIterator]() {
     return this._stream[Symbol.asyncIterator]()
   }

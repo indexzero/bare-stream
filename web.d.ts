@@ -40,6 +40,10 @@ export interface ReadableStream extends AsyncIterable<unknown> {
   cancel(reason?: unknown): Promise<void>
   tee(): [ReadableStream, ReadableStream]
   pipeTo(destination: WritableStream): Promise<void>
+  pipeThrough(
+    transform: { readable: ReadableStream; writable: WritableStream },
+    options?: unknown
+  ): ReadableStream
 }
 
 export class ReadableStream {

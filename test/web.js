@@ -759,3 +759,120 @@ test('web, transform, async start rejects', async (t) => {
 
   await t.exception(writable.getWriter().write('foo'), /boom!/)
 })
+
+test('web, readable, pipeThrough', async (t) => {
+  t.plan(3)
+
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue('hello')
+      controller.close()
+    }
+  })
+
+  const transform = new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk.toUpperCase())
+    }
+  })
+
+  const result = source.pipeThrough(transform)
+
+  t.is(result, transform.readable)
+
+  const reader = result.getReader()
+
+  t.alike(await reader.read(), { done: false, value: 'HELLO' })
+  t.alike(await reader.read(), { done: true, value: undefined })
+})
+
+test('web, readable, pipeThrough, chained', async (t) => {
+  t.plan(2)
+
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue('hello')
+      controller.close()
+    }
+  })
+
+  const upper = new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk.toUpperCase())
+    }
+  })
+
+  const exclaim = new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk + '!')
+    }
+  })
+
+  const reader = source.pipeThrough(upper).pipeThrough(exclaim).getReader()
+
+  t.alike(await reader.read(), { done: false, value: 'HELLO!' })
+  t.alike(await reader.read(), { done: true, value: undefined })
+})
+
+test('web, readable, pipeThrough, readable writable pair', async (t) => {
+  t.plan(2)
+
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue('hello')
+      controller.close()
+    }
+  })
+
+  const transform = new TransformStream()
+
+  const result = source.pipeThrough({
+    readable: transform.readable,
+    writable: transform.writable
+  })
+
+  const reader = result.getReader()
+
+  t.alike(await reader.read(), { done: false, value: 'hello' })
+  t.alike(await reader.read(), { done: true, value: undefined })
+})
+
+test('web, readable, pipeThrough, source error propagates', async (t) => {
+  t.plan(1)
+
+  const source = new ReadableStream({
+    start(controller) {
+      controller.error(new Error('boom!'))
+    }
+  })
+
+  const result = source.pipeThrough(new TransformStream())
+
+  await t.exception(result.getReader().read(), /boom!/)
+})
+
+test('web, readable, pipeThrough, locked', async (t) => {
+  t.plan(2)
+
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue('hello')
+    }
+  })
+
+  source.getReader()
+
+  t.exception.all(() => source.pipeThrough(new TransformStream()), /Stream is locked/)
+
+  const other = new ReadableStream({
+    start(controller) {
+      controller.enqueue('hello')
+    }
+  })
+
+  const transform = new TransformStream()
+
+  transform.writable.getWriter()
+
+  t.exception.all(() => other.pipeThrough(transform), /Stream is locked/)
+})
